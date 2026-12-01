@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thruput.io/gettoken/downgrade-request.schema.json",
+  "title": "what the exchanger hands a plugin to downgrade a super-token",
+  "description": "What the exchanger hands a service plugin: the capability asked for and the super-token to trade for it, and nothing about who asked.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "wants",
+    "value"
+  ],
+  "properties": {
+    "wants": {
+      "$ref": "defs.schema.json#/$defs/Capability"
+    },
+    "value": {
+      "$ref": "defs.schema.json#/$defs/Secret"
+    }
+  }
+}

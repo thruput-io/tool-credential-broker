@@ -9,9 +9,10 @@ self_dir=$(dirname "$0")
 dpkg_expands_this_one_not_the_shell='$'
 
 needs=$(mktemp)
-commands=$(mktemp)
-trap 'rm -f "$needs" "$commands"' EXIT
+spoken=$(mktemp)
+trap 'rm -f "$needs" "$spoken"' EXIT
 : > "$needs"
+: > "$spoken"
 
 install_lists() {
   find "$source/components" "$source/tools" -type f -name '*.install' | sort
@@ -21,42 +22,20 @@ class_name() {
   awk -F- '{ out = ""; for (i = 1; i <= NF; i++) out = out toupper(substr($i, 1, 1)) substr($i, 2); print out }' <<< "$1"
 }
 
-contracts_spoken_in() {
-  awk '{
+spoken_in() {
+  awk -v package="$2" '{
     rest = $0
     while (match(rest, /(parse|format) [a-z-]+\.schema\.json/)) {
-      split(substr(rest, RSTART, RLENGTH), spoken, " ")
-      sub(/\.schema\.json$/, "", spoken[2])
-      print "gettoken-" spoken[1]
-      print "gettoken-contract-" spoken[2]
+      split(substr(rest, RSTART, RLENGTH), s, " ")
+      sub(/\.schema\.json$/, "", s[2])
+      print package, s[1], s[2]
       rest = substr(rest, RSTART + RLENGTH)
     }
   }' "$1"
 }
 
-components_piped_into() {
-  awk -v commands="$commands" -v this_package="$2" '
-    BEGIN {
-      while ((getline line < commands) > 0) {
-        split(line, installed, " ")
-        package_installing[installed[1]] = installed[2]
-      }
-    }
-    {
-      rest = $0
-      while (match(rest, /\|[[:space:]]*[a-z][a-z-]*/)) {
-        piped_into = substr(rest, RSTART, RLENGTH)
-        sub(/^\|[[:space:]]*/, "", piped_into)
-        if (piped_into in package_installing && package_installing[piped_into] != this_package) {
-          print package_installing[piped_into]
-        }
-        rest = substr(rest, RSTART + RLENGTH)
-      }
-    }' "$1"
-}
-
 needed_by() {
-  awk -v want="$1" '$1 == want { for (i = 2; i <= NF; i++) print $i }' "$needs"
+  awk -v want="$1" '$1 == want { print $2 }' "$needs" | sort -u
 }
 
 written_not_built() {
@@ -84,29 +63,33 @@ stated_by_the_tool() {
 }
 
 install_lists | while read -r install; do
-  awk -v package="$(basename "$install" .install)" '{ n = split($1, p, "/"); print p[n], package }' "$install"
-done > "$commands"
-
-for schema in "$source"/contracts/*.schema.json; do
-  contract=$(basename "$schema" .schema.json)
-  needs_defs=""
-  if [ "$contract" != defs ] && grep -q 'defs\.schema\.json' "$schema"; then
-    needs_defs=gettoken-contract-defs
-  fi
-  printf 'gettoken-contract-%s %s\n' "$contract" "$needs_defs" >> "$needs"
-done
-
-install_lists | while read -r install; do
   package=$(basename "$install" .install)
-  needed=$(
-    written_not_built "$install" | while read -r file; do
-      must_be_there "$install" "$file"
-      contracts_spoken_in "$source/$file"
-      components_piped_into "$source/$file" "$package"
-    done | sort -u | tr '\n' ' '
-  )
-  printf '%s %s\n' "$package" "$needed" >> "$needs"
-done
+  written_not_built "$install" | while read -r file; do
+    must_be_there "$install" "$file"
+    spoken_in "$source/$file" "$package"
+  done
+done > "$spoken"
+
+{
+  for schema in "$source"/contracts/*.schema.json; do
+    contract=$(basename "$schema" .schema.json)
+    if [ "$contract" != defs ] && grep -q 'defs\.schema\.json' "$schema"; then
+      printf 'gettoken-contract-%s gettoken-contract-defs\n' "$contract"
+    fi
+  done
+  awk '
+    $2 == "format" && $3 ~ /-request$/ { formatted_request[$3] = 1 }
+    { rows[NR, 1] = $1; rows[NR, 2] = $2; rows[NR, 3] = $3 }
+    END {
+      for (i = 1; i <= NR; i++) {
+        pkg = rows[i, 1]; dir = rows[i, 2]; c = rows[i, 3]
+        print pkg, "gettoken-" dir
+        if (dir == "parse" && (c in formatted_request)) print "gettoken-contract-" c, pkg
+        else print pkg, "gettoken-contract-" c
+      }
+    }
+  ' "$spoken"
+} | sort -u > "$needs"
 
 for fmt in ${PACKAGE_FORMATS:?packaging.sh: name the PACKAGE_FORMATS to package for}; do
   case "$fmt" in
@@ -137,10 +120,8 @@ for fmt in ${PACKAGE_FORMATS:?packaging.sh: name the PACKAGE_FORMATS to package 
       awk -v needs="$needs" '
         BEGIN {
           while ((getline line < needs) > 0) {
-            n = split(line, f, " ")
-            list = ""
-            for (i = 2; i <= n; i++) list = list ",\n         " f[i]
-            managed[f[1]] = list
+            split(line, f, " ")
+            managed[f[1]] = managed[f[1]] ",\n         " f[2]
           }
         }
         {
