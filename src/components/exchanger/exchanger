@@ -30,7 +30,7 @@ eval "$fields"
 export wants value
 downgrade=$(format downgrade-request.schema.json wants value)
 
-downgraded=$(printf '%s' "$downgrade" | exchange) || {
+downgraded=$(exchange <<< "$downgrade") || {
   failed=$?
   echo "exchanger: the plugin serving $wants failed" >&2
   exit "$failed"
