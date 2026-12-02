@@ -12,7 +12,6 @@ needs=$(mktemp)
 spoken=$(mktemp)
 trap 'rm -f "$needs" "$spoken"' EXIT
 : > "$needs"
-: > "$spoken"
 
 install_lists() {
   find "$source/components" "$source/tools" -type f -name '*.install' | sort
@@ -22,20 +21,41 @@ class_name() {
   awk -F- '{ out = ""; for (i = 1; i <= NF; i++) out = out toupper(substr($i, 1, 1)) substr($i, 2); print out }' <<< "$1"
 }
 
-spoken_in() {
-  awk -v package="$2" '{
-    rest = $0
-    while (match(rest, /(parse|format) [a-z-]+\.schema\.json/)) {
-      split(substr(rest, RSTART, RLENGTH), s, " ")
-      sub(/\.schema\.json$/, "", s[2])
-      print package, s[1], s[2]
-      rest = substr(rest, RSTART + RLENGTH)
+clauses_spoken_in() {
+  awk '{
+    while (match($0, /(parse|format) [a-z-]+\.schema\.json/)) {
+      split(substr($0, RSTART, RLENGTH), spoken, " ")
+      sub(/\.schema\.json$/, "", spoken[2])
+      print spoken[1], spoken[2]
+      $0 = substr($0, RSTART + RLENGTH)
     }
-  }' "$1"
+  }' "$@"
 }
 
+clauses_installed_by() {
+  written_not_built "$1" | sed "s|^|$source/|" | xargs cat /dev/null |
+    clauses_spoken_in | awk -v pkg="$(basename "$1" .install)" '{ print pkg, $1, $2 }'
+}
+
+requests_formatted() { awk '$2 == "format" && $3 ~ /-request$/ { print $3 }' "$spoken" | sort -u; }
+programs_spoken_in() { clauses_spoken_in "$1" | awk '{ print "gettoken-" $1 }'; }
+contracts_formatted_in() { clauses_spoken_in "$1" | awk '$1 == "format" { print "gettoken-contract-" $2 }'; }
+
+consumers_of() {
+  awk -v contract="$1" 'NR == FNR { formatted[$1] = 1; next }
+    $2 == "parse" && $3 == contract && (contract in formatted) { print $1 }' <(requests_formatted) "$spoken" |
+    sort -u | tr '\n' ' '
+}
+
+contracts_parsed_in() {
+  clauses_spoken_in "$1" | awk 'NR == FNR { formatted[$1] = 1; next }
+    $1 == "parse" && !($2 in formatted) { print "gettoken-contract-" $2 }' <(requests_formatted) -
+}
+
+contracts_spoken_in() { programs_spoken_in "$1"; contracts_formatted_in "$1"; contracts_parsed_in "$1"; }
+
 needed_by() {
-  awk -v want="$1" '$1 == want { print $2 }' "$needs" | sort -u
+  awk -v want="$1" '$1 == want { for (i = 2; i <= NF; i++) print $i }' "$needs"
 }
 
 written_not_built() {
@@ -63,33 +83,28 @@ stated_by_the_tool() {
 }
 
 install_lists | while read -r install; do
-  package=$(basename "$install" .install)
-  written_not_built "$install" | while read -r file; do
-    must_be_there "$install" "$file"
-    spoken_in "$source/$file" "$package"
-  done
+  clauses_installed_by "$install"
 done > "$spoken"
 
-{
-  for schema in "$source"/contracts/*.schema.json; do
-    contract=$(basename "$schema" .schema.json)
-    if [ "$contract" != defs ] && grep -q 'defs\.schema\.json' "$schema"; then
-      printf 'gettoken-contract-%s gettoken-contract-defs\n' "$contract"
-    fi
-  done
-  awk '
-    $2 == "format" && $3 ~ /-request$/ { formatted_request[$3] = 1 }
-    { rows[NR, 1] = $1; rows[NR, 2] = $2; rows[NR, 3] = $3 }
-    END {
-      for (i = 1; i <= NR; i++) {
-        pkg = rows[i, 1]; dir = rows[i, 2]; c = rows[i, 3]
-        print pkg, "gettoken-" dir
-        if (dir == "parse" && (c in formatted_request)) print "gettoken-contract-" c, pkg
-        else print pkg, "gettoken-contract-" c
-      }
-    }
-  ' "$spoken"
-} | sort -u > "$needs"
+for schema in "$source"/contracts/*.schema.json; do
+  contract=$(basename "$schema" .schema.json)
+  needs_defs=""
+  if [ "$contract" != defs ] && grep -q 'defs\.schema\.json' "$schema"; then
+    needs_defs=gettoken-contract-defs
+  fi
+  printf 'gettoken-contract-%s %s %s\n' "$contract" "$needs_defs" "$(consumers_of "$contract")" >> "$needs"
+done
+
+install_lists | while read -r install; do
+  package=$(basename "$install" .install)
+  needed=$(
+    written_not_built "$install" | while read -r file; do
+      must_be_there "$install" "$file"
+      contracts_spoken_in "$source/$file"
+    done | sort -u | tr '\n' ' '
+  )
+  printf '%s %s\n' "$package" "$needed" >> "$needs"
+done
 
 for fmt in ${PACKAGE_FORMATS:?packaging.sh: name the PACKAGE_FORMATS to package for}; do
   case "$fmt" in
@@ -120,8 +135,10 @@ for fmt in ${PACKAGE_FORMATS:?packaging.sh: name the PACKAGE_FORMATS to package 
       awk -v needs="$needs" '
         BEGIN {
           while ((getline line < needs) > 0) {
-            split(line, f, " ")
-            managed[f[1]] = managed[f[1]] ",\n         " f[2]
+            n = split(line, f, " ")
+            list = ""
+            for (i = 2; i <= n; i++) list = list ",\n         " f[i]
+            managed[f[1]] = list
           }
         }
         {

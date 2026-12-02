@@ -59,7 +59,7 @@ EOF
   built_for configured "prefix=$there"
   mkdir -p "$there/lib/gettoken/exchangers"
   cat > "$there/lib/gettoken/exchangers/integrationtest.sh" <<'EOF'
-exchange() { cat > /dev/null; access_token=from-the-library-directory; export access_token; format downgrade-response.schema.json access_token; }
+exchange() { cat > /dev/null; echo '{"access_token":"from-the-library-directory"}'; }
 EOF
   installed_as "$stubs/secret-get" <<'EOF'
 version=0; value=super-sample; export version value; format secret-get-response.schema.json version value

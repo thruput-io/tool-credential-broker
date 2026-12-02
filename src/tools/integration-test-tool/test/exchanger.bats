@@ -21,8 +21,8 @@ trading() {
   format downgrade-request.schema.json wants value | exchange
 }
 
-admits() {
-  printf '%s' "$2" | parse "$1" "${@:3}"
+asking_plugin() {
+  printf '%s' "$1" | exchange
 }
 
 @test "the narrow token carries the secret it was handed, not what the plugin expected" {
@@ -63,8 +63,11 @@ admits() {
 }
 
 @test "a downgrade request carrying who is asking is refused by the contract" {
-  run -1 --separate-stderr admits downgrade-request.schema.json '{"who":"tore","wants":"integrationtest/ci/run","value":"super-sample-token-123"}'
+  run -1 --separate-stderr asking_plugin \
+    '{"who":"tore","wants":"integrationtest/ci/run","value":"super-sample-token-123"}'
   [ "$output" = "" ]
-  expected=$(printf 'parse: the document does not satisfy downgrade-request.schema.json\nvalidating https://thruput.io/gettoken/downgrade-request.schema.json: unexpected additional properties ["who"]')
+  expected=$(printf '%s\n%s' \
+    'parse: the document does not satisfy downgrade-request.schema.json' \
+    'validating https://thruput.io/gettoken/downgrade-request.schema.json: unexpected additional properties ["who"]')
   assert_equal "$(without_kcov_trace "$stderr")" "$expected"
 }
