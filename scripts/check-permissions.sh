@@ -9,7 +9,8 @@ roots=("$@")
 candidates=$(mktemp)
 trap 'rm -f "$candidates"' EXIT
 
-find "${roots[@]}" -path "*/.git" -prune -o -path "*/build" -prune -o -path "*/.idea" -prune -o -path "*/.claude" -prune -o -type f -print > "$candidates"
+find "${roots[@]}" -path "*/.git" -prune -o -path "*/build" -prune -o -path "*/.idea" -prune -o -path "*/.claude" \
+  -prune -o -path "*/.agents" -prune -o -path "*/.log" -prune -o -type f -print > "$candidates"
 
 errors=0
 

@@ -38,7 +38,7 @@ go-unit-test:     $(ROOT_DIR)/build/go-unit-test.checked
 go-coverage:      $(ROOT_DIR)/build/go-coverage.checked
 integration-test: $(ROOT_DIR)/build/integration-test.checked
 
-$(ROOT_DIR)/build/config.mk: $(ROOT_DIR)/dynamic.sh $(ROOT_DIR)/constants.env
+$(ROOT_DIR)/build/config.mk: $(ROOT_DIR)/dynamic.sh $(ROOT_DIR)/constants.env $(ROOT_DIR)/dpkg.txt $(ROOT_DIR)/brew.txt
 	@mkdir -p $(@D)
 	$(ROOT_DIR)/dynamic.sh > $@
 

@@ -10,6 +10,7 @@ trap 'rm -f "$listing"' EXIT
 
 find "$ROOT_DIR" \
   \( -path "$ROOT_DIR/.git" -o -path "$ROOT_DIR/build" -o -path "$ROOT_DIR/.idea" -o -path "$ROOT_DIR/.claude" \
+     -o -path "$ROOT_DIR/.agents" -o -path "$ROOT_DIR/.log" \
      -o -name vendor -o -name testdata \) -prune -o -type d -print \
   | sed "s|^$ROOT_DIR||; s|^/||" \
   | grep -v '^$' \
