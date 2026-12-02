@@ -1,0 +1,12 @@
+bash
+bats-core
+bats-core/bats-core/bats-assert
+bats-core/bats-core/bats-support
+check-jsonschema
+checkmake
+go
+jq
+kcov
+make
+shellcheck
+xmlstarlet
