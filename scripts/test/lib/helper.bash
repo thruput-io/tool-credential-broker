@@ -1,5 +1,6 @@
 # shellcheck shell=bash
 set -euo pipefail
+export BATS_RUN_ERREXIT=1
 bats_load_library bats-support
 bats_load_library bats-assert
 
