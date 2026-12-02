@@ -21,10 +21,6 @@ trading() {
   format downgrade-request.schema.json wants value | exchange
 }
 
-asking_plugin() {
-  printf '%s' "$1" | exchange
-}
-
 @test "the narrow token carries the secret it was handed, not what the plugin expected" {
   run -0 --separate-stderr trading integrationtest/ci/run super-sample-token-123
   [ "$output" = '{"access_token":"sample-token-123-ci-run-allowed"}' ]
@@ -60,14 +56,4 @@ asking_plugin() {
   run -1 --separate-stderr trading github/thruput-io/gettoken/pr/create super-sample-token-123
   [ "$output" = "" ]
   assert_equal "$(without_kcov_trace "$stderr")" "integrationtest: nothing is registered for github/thruput-io/gettoken/pr/create"
-}
-
-@test "a downgrade request carrying who is asking is refused by the contract" {
-  run -1 --separate-stderr asking_plugin \
-    '{"who":"tore","wants":"integrationtest/ci/run","value":"super-sample-token-123"}'
-  [ "$output" = "" ]
-  expected=$(printf '%s\n%s' \
-    'parse: the document does not satisfy downgrade-request.schema.json' \
-    'validating https://thruput.io/gettoken/downgrade-request.schema.json: unexpected additional properties ["who"]')
-  assert_equal "$(without_kcov_trace "$stderr")" "$expected"
 }

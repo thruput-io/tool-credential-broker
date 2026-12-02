@@ -2,7 +2,7 @@
 set -euo pipefail
 
 exchange() {
-  fields=$(parse downgrade-request.schema.json wants value) || return 1
+  fields=$(parse downgrade-request.schema.json wants value)
   wants='' value=''
   eval "$fields"
 
