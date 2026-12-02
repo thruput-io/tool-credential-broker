@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thruput.io/gettoken/downgrade-response.schema.json",
   "title": "what a plugin answers when it downgrades a super-token",
-  "description": "What a service plugin answers after trading a super-token: the narrow access token for the requested capability.",
+  "description": "What a service plugin answers after trading a super-token: the narrow access token.",
   "type": "object",
   "additionalProperties": false,
   "required": [
