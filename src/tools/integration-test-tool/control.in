@@ -1,8 +1,7 @@
 Package: integration-test-tool
 Architecture: all
 Depends: ${misc:Depends},
-         gettoken,
-         integration-test-tool-exchanger@DEPENDS@:integration-test-tool
+         gettoken@DEPENDS@:integration-test-tool
 Description: token broker for AI agents - tool that verifies the chain
  The tool the verification suite integrates, standing in for a real one so the
  chain can be exercised without reaching a service. It runs on the token that
@@ -18,8 +17,7 @@ Description: token broker for AI agents - tool that verifies the chain
 
 Package: integration-test-tool-exchanger
 Architecture: all
-Depends: ${misc:Depends},
-         gettoken-exchanger@DEPENDS@:integration-test-tool-exchanger
+Depends: ${misc:Depends}@DEPENDS@:integration-test-tool-exchanger
 Description: token broker for AI agents - the plugin the tool integrates
  The exchanger plugin integrationtest/ci/run is served by. It is told the
  capability asked for, is handed the super-token on standard input, and writes

@@ -46,7 +46,8 @@ exchanging() {
 }
 
 @test "the plugin installed for the first segment is told the whole capability" {
-  plugged_in integrationtest "cat > /dev/null; echo \"\$1\""
+  plugged_in integrationtest \
+    "eval \"\$(parse downgrade-request.schema.json wants)\"; echo \"{\\\"access_token\\\":\\\"\$wants\\\"}\""
   run -0 --separate-stderr exchanging integrationtest/ci/run
   [ "$(printf '%s' "$output" | jq -r '.access_token')" = "integrationtest/ci/run" ]
   assert_equal "$(without_kcov_trace "$stderr")" ""
@@ -54,7 +55,8 @@ exchanging() {
 
 @test "the plugin is handed the secret the store holds for its service on standard input" {
   holding super-9b1e
-  plugged_in integrationtest 'cat'
+  plugged_in integrationtest \
+    "eval \"\$(parse downgrade-request.schema.json value)\"; echo \"{\\\"access_token\\\":\\\"\$value\\\"}\""
   run -0 --separate-stderr exchanging integrationtest/ci/run
   [ "$(printf '%s' "$output" | jq -r '.access_token')" = "super-9b1e" ]
   assert_equal "$(without_kcov_trace "$stderr")" ""
@@ -63,7 +65,9 @@ exchanging() {
 @test "the plugin is handed the stored secret byte for byte" {
   printf -v secret '%s\n' super-9b1e
   holding "$secret"
-  plugged_in integrationtest "cat > \"$RAN_FILE\"; echo narrow-token"
+  plugged_in integrationtest \
+    "eval \"\$(parse downgrade-request.schema.json value)\"; printf '%s' \"\$value\" > \"$RAN_FILE\";
+    echo '{\"access_token\":\"narrow-token\"}'"
   run -0 --separate-stderr exchanging integrationtest/ci/run
   [ "$output" = '{"access_token":"narrow-token","expires_in":120}' ]
   assert_equal "$(without_kcov_trace "$stderr")" ""
@@ -72,14 +76,14 @@ exchanging() {
 }
 
 @test "what the plugin writes is the token, and it lives two minutes" {
-  plugged_in integrationtest 'cat > /dev/null; echo narrow-token'
+  plugged_in integrationtest 'cat > /dev/null; echo "{\"access_token\":\"narrow-token\"}"'
   run -0 --separate-stderr exchanging integrationtest/ci/run
   [ "$(printf '%s' "$output" | jq -c -S .)" = '{"access_token":"narrow-token","expires_in":120}' ]
   assert_equal "$(without_kcov_trace "$stderr")" ""
 }
 
 @test "the store is asked for the key the service is keyed by, and for no version" {
-  plugged_in integrationtest 'cat > /dev/null; echo narrow-token'
+  plugged_in integrationtest 'cat > /dev/null; echo "{\"access_token\":\"narrow-token\"}"'
   run -0 --separate-stderr exchanging integrationtest/ci/run
   [ "$(printf '%s' "$output" | jq -r '.access_token')" = "narrow-token" ]
   [ "$(jq -r '.key' < "$ASKED_FILE")" = "host-privileged/integrationtest" ]
@@ -114,7 +118,17 @@ exchanging() {
   plugged_in integrationtest 'cat > /dev/null'
   run -1 --separate-stderr exchanging integrationtest/ci/run
   [ "$output" = "" ]
-  expected=$(printf "format: the document does not satisfy token-response.schema.json\nvalidating https://thruput.io/gettoken/response.schema.json: validating /properties/access_token: validating /\$defs/AccessToken: minLength: \"\" contains 0 Unicode code points, fewer than 1")
+  assert_equal "$(without_kcov_trace "$stderr")" "parse: the document is not JSON: unexpected end of JSON input"
+}
+
+@test "a plugin that answers a document without an access token is refused by the contract" {
+  plugged_in integrationtest 'cat > /dev/null; echo "{}"'
+  run -1 --separate-stderr exchanging integrationtest/ci/run
+  [ "$output" = "" ]
+  expected=$(printf '%s\n%s: %s' \
+    'parse: the document does not satisfy downgrade-response.schema.json' \
+    'validating https://thruput.io/gettoken/downgrade-response.schema.json' \
+    'required: missing properties: ["access_token"]')
   assert_equal "$(without_kcov_trace "$stderr")" "$expected"
 }
 

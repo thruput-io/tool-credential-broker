@@ -27,11 +27,18 @@ fields=$(printf '%s' "$answer" | parse secret-get-response.schema.json value)
 value=''
 eval "$fields"
 
-access_token=$(printf '%s' "$value" | exchange "$wants") || {
+export wants value
+downgrade=$(format downgrade-request.schema.json wants value)
+
+downgraded=$(exchange <<< "$downgrade") || {
   failed=$?
   echo "exchanger: the plugin serving $wants failed" >&2
   exit "$failed"
 }
+
+fields=$(printf '%s' "$downgraded" | parse downgrade-response.schema.json access_token)
+access_token=''
+eval "$fields"
 
 expires_in=120
 export access_token expires_in

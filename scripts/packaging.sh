@@ -9,8 +9,8 @@ self_dir=$(dirname "$0")
 dpkg_expands_this_one_not_the_shell='$'
 
 needs=$(mktemp)
-commands=$(mktemp)
-trap 'rm -f "$needs" "$commands"' EXIT
+spoken=$(mktemp)
+trap 'rm -f "$needs" "$spoken"' EXIT
 : > "$needs"
 
 install_lists() {
@@ -21,53 +21,71 @@ class_name() {
   awk -F- '{ out = ""; for (i = 1; i <= NF; i++) out = out toupper(substr($i, 1, 1)) substr($i, 2); print out }' <<< "$1"
 }
 
-contracts_spoken_in() {
-  awk '{
-    rest = $0
-    while (match(rest, /(parse|format) [a-z-]+\.schema\.json/)) {
-      split(substr(rest, RSTART, RLENGTH), spoken, " ")
-      sub(/\.schema\.json$/, "", spoken[2])
-      print "gettoken-" spoken[1]
-      print "gettoken-contract-" spoken[2]
-      rest = substr(rest, RSTART + RLENGTH)
-    }
-  }' "$1"
+installed_files() {
+  install_lists | xargs cat | awk -v src="$source" '$1 !~ /^build\// { print src "/" $1 }'
 }
 
-components_piped_into() {
-  awk -v commands="$commands" -v this_package="$2" '
-    BEGIN {
-      while ((getline line < commands) > 0) {
-        split(line, installed, " ")
-        package_installing[installed[1]] = installed[2]
-      }
+clauses_spoken() {
+  { install_lists; installed_files; } | xargs grep -H '' | awk -v src="$source" '
+    {
+      sep = index($0, ":")
+      file = substr($0, 1, sep - 1)
+      line = substr($0, sep + 1)
+    }
+    file ~ /\.install$/ && line !~ /^build\// {
+      pkg = file; sub(/^.*\//, "", pkg); sub(/\.install$/, "", pkg)
+      split(line, f, " ")
+      owner[src "/" f[1]] = pkg
+      next
     }
     {
-      rest = $0
-      while (match(rest, /\|[[:space:]]*[a-z][a-z-]*/)) {
-        piped_into = substr(rest, RSTART, RLENGTH)
-        sub(/^\|[[:space:]]*/, "", piped_into)
-        if (piped_into in package_installing && package_installing[piped_into] != this_package) {
-          print package_installing[piped_into]
-        }
-        rest = substr(rest, RSTART + RLENGTH)
+      while (match(line, /(parse|format) [a-z-]+\.schema\.json/)) {
+        split(substr(line, RSTART, RLENGTH), s, " ")
+        sub(/\.schema\.json$/, "", s[2])
+        print owner[file], s[1], s[2]
+        line = substr(line, RSTART + RLENGTH)
       }
-    }' "$1"
+    }'
+}
+
+defs_needed() {
+  awk '
+    /defs\.schema\.json/ && FILENAME !~ /\/defs\.schema\.json$/ {
+      c = FILENAME; sub(/^.*\//, "", c); sub(/\.schema\.json$/, "", c)
+      print "gettoken-contract-" c, "gettoken-contract-defs"
+      nextfile
+    }' "$source"/contracts/*.schema.json
+}
+
+requests_formatted() { awk '$2 == "format" && $3 ~ /-request$/ { print $3 }' "$spoken" | sort -u; }
+programs_spoken() { awk '{ print $1, "gettoken-" $2 }' "$spoken"; }
+contracts_formatted() { awk '$2 == "format" { print $1, "gettoken-contract-" $3 }' "$spoken"; }
+
+contracts_parsed() {
+  awk 'NR == FNR { formatted[$1] = 1; next }
+    $2 == "parse" && !($3 in formatted) { print $1, "gettoken-contract-" $3 }' <(requests_formatted) "$spoken"
+}
+
+request_consumers() {
+  awk 'NR == FNR { formatted[$1] = 1; next }
+    $2 == "parse" && ($3 in formatted) { print "gettoken-contract-" $3, $1 }' <(requests_formatted) "$spoken"
+}
+
+all_needs() {
+  {
+    defs_needed
+    programs_spoken
+    contracts_formatted
+    contracts_parsed
+    request_consumers
+  } | sort -u | awk '
+    { needed[$1] = needed[$1] " " $2 }
+    END { for (pkg in needed) print pkg needed[pkg] }
+  '
 }
 
 needed_by() {
   awk -v want="$1" '$1 == want { for (i = 2; i <= NF; i++) print $i }' "$needs"
-}
-
-written_not_built() {
-  awk '$1 !~ /^build\// { print $1 }' "$1"
-}
-
-must_be_there() {
-  if [ ! -f "$source/$2" ]; then
-    echo "packaging.sh: $1 names $2, which is not there" >&2
-    return 1
-  fi
 }
 
 stated_by_the_tool() {
@@ -83,30 +101,8 @@ stated_by_the_tool() {
     }' {} +
 }
 
-install_lists | while read -r install; do
-  awk -v package="$(basename "$install" .install)" '{ n = split($1, p, "/"); print p[n], package }' "$install"
-done > "$commands"
-
-for schema in "$source"/contracts/*.schema.json; do
-  contract=$(basename "$schema" .schema.json)
-  needs_defs=""
-  if [ "$contract" != defs ] && grep -q 'defs\.schema\.json' "$schema"; then
-    needs_defs=gettoken-contract-defs
-  fi
-  printf 'gettoken-contract-%s %s\n' "$contract" "$needs_defs" >> "$needs"
-done
-
-install_lists | while read -r install; do
-  package=$(basename "$install" .install)
-  needed=$(
-    written_not_built "$install" | while read -r file; do
-      must_be_there "$install" "$file"
-      contracts_spoken_in "$source/$file"
-      components_piped_into "$source/$file" "$package"
-    done | sort -u | tr '\n' ' '
-  )
-  printf '%s %s\n' "$package" "$needed" >> "$needs"
-done
+clauses_spoken > "$spoken"
+all_needs > "$needs"
 
 for fmt in ${PACKAGE_FORMATS:?packaging.sh: name the PACKAGE_FORMATS to package for}; do
   case "$fmt" in

@@ -4,7 +4,7 @@ load "$ROOT_DIR/scripts/test/lib/helper"
 
 setup() {
   STORE_DIR=$(mktemp -d)
-  PATH="$STORE_DIR:$PATH"
+  PATH="$STORE_DIR:$ROOT_DIR/build/bin:$PATH"
   STORE_ASKED_FILE="$STORE_DIR/the-store-was-asked"
   export PATH
   printf '%s\n' '#!/bin/sh' 'set -eu' "touch \"$STORE_ASKED_FILE\"" 'exit 1' > "$STORE_DIR/secret-get"
@@ -16,24 +16,26 @@ setup() {
 teardown() { rm -rf "$STORE_DIR"; }
 
 trading() {
-  printf '%s' "$2" | exchange "$1"
+  wants=$1 value=$2
+  export wants value
+  format downgrade-request.schema.json wants value | exchange
 }
 
 @test "the narrow token carries the secret it was handed, not what the plugin expected" {
   run -0 --separate-stderr trading integrationtest/ci/run super-sample-token-123
-  [ "$output" = "sample-token-123-ci-run-allowed" ]
+  [ "$output" = '{"access_token":"sample-token-123-ci-run-allowed"}' ]
   assert_equal "$(without_kcov_trace "$stderr")" ""
 }
 
 @test "a different super-token yields a different narrow token" {
   run -0 --separate-stderr trading integrationtest/ci/run super-9b1e
-  [ "$output" = "9b1e-ci-run-allowed" ]
+  [ "$output" = '{"access_token":"9b1e-ci-run-allowed"}' ]
   assert_equal "$(without_kcov_trace "$stderr")" ""
 }
 
 @test "it trades what it was handed and never asks the store" {
   run -0 --separate-stderr trading integrationtest/ci/run super-sample-token-123
-  [ "$output" = "sample-token-123-ci-run-allowed" ]
+  [ "$output" = '{"access_token":"sample-token-123-ci-run-allowed"}' ]
   assert_equal "$(without_kcov_trace "$stderr")" ""
   [ ! -f "$STORE_ASKED_FILE" ]
 }
